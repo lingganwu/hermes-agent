@@ -1,0 +1,61 @@
+name: Build Linux Desktop AppImage
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Upstream ref to build (branch, tag or SHA). Leave as main for latest.'
+        required: false
+        default: 'main'
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-linux-appimage:
+    name: Linux x64 AppImage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout upstream source
+        uses: actions/checkout@v4
+        with:
+          repository: NousResearch/hermes-agent
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Show resolved commit
+        run: git log -1 --format='%H %cs %s'
+
+      - name: Enable corepack
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare --activate
+          node -v
+          pnpm -v
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Build Linux AppImage
+        run: bash scripts/build-bundle.sh
+
+      - name: List release dir
+        run: ls -la apps/desktop/release
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hermes-linux-x64
+          path: apps/desktop/release/*.AppImage
+          if-no-files-found: warn
+          retention-days: 30
