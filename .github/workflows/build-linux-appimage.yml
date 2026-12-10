@@ -17,7 +17,7 @@ jobs:
   build-linux-appimage:
     name: Linux x64 AppImage
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - name: Checkout upstream source
         uses: actions/checkout@v4
@@ -30,21 +30,10 @@ jobs:
       - name: Show resolved commit
         run: git log -1 --format='%H %cs %s'
 
-      - name: Enable corepack
-        run: |
-          set -euo pipefail
-          corepack enable
-          corepack prepare --activate
-          node -v
-          pnpm -v
-
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 26
-
-      - name: Install dependencies
-        run: pnpm install
 
       - name: Build Linux AppImage
         run: bash scripts/build-bundle.sh
