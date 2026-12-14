@@ -1,50 +1,69 @@
-name: Build Linux Desktop AppImage
-
+name: Hermes Desktop Linux AppImage
 on:
   workflow_dispatch:
     inputs:
-      ref:
-        description: 'Upstream ref to build (branch, tag or SHA). Leave as main for latest.'
+      tag:
+        description: 'Upstream stable tag (blank = latest)'
         required: false
-        default: 'main'
         type: string
-
+  schedule:
+    - cron: '17 18 * * *'
 permissions:
-  contents: read
-  packages: write
-
+  contents: write
 jobs:
-  build-linux-appimage:
-    name: Linux x64 AppImage
-    runs-on: ubuntu-24.04
-    timeout-minutes: 150
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
     steps:
-      - name: Checkout upstream source
+      - name: Resolve latest upstream stable tag
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_TAG:-}" ]; then TAG="$INPUT_TAG";
+          else TAG=$(git ls-remote --tags https://github.com/NousResearch/hermes-agent.git 'v2026.*' | grep -v '\^{}' | awk -F/ '{print $3}' | sort -V | tail -1); fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Upstream tag: $TAG"
+          if gh release view "hermes-$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"; echo "Release hermes-$TAG already exists, skip build."
+          else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
+      - name: Checkout upstream at tag
+        if: steps.tag.outputs.exists != 'true'
         uses: actions/checkout@v4
         with:
           repository: NousResearch/hermes-agent
-          ref: ${{ inputs.ref }}
+          ref: ${{ steps.tag.outputs.tag }}
           fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
-
-      - name: Show resolved commit
-        run: git log -1 --format='%H %cs %s'
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 26
-
-      - name: Build Linux AppImage
-        run: bash scripts/build-bundle.sh
-
-      - name: List release dir
-        run: ls -la apps/desktop/release
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: hermes-linux-x64
-          path: apps/desktop/release/*.AppImage
-          if-no-files-found: warn
-          retention-days: 30
+      - name: Install build userland
+        if: steps.tag.outputs.exists != 'true'
+        run: |
+          sudo apt-get update -qq -o Acquire::Retries=5
+          sudo apt-get install -y -qq --no-install-recommends ca-certificates git build-essential rustc cmake file xz-utils zstd libatomic1 libx11-dev libxi-dev libxkbcommon0 libgtk-3-0 libnss3 libgbm1 libasound2 python3.11
+          sudo ln -sf /usr/bin/python3.11 /usr/local/bin/python3
+          sudo ln -sf /usr/bin/python3.11 /usr/local/bin/python
+          git config --global --add safe.directory '*'
+      - name: Build AppImage with version from tag
+        if: steps.tag.outputs.exists != 'true'
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python3 scripts/bundles/desktop.py --tag "${{ steps.tag.outputs.tag }}" --variant bundled
+          ls -lh apps/desktop/release/
+      - name: Publish release
+        if: steps.tag.outputs.exists != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          APP=$(ls apps/desktop/release/*.AppImage | head -1)
+          cp "$APP" Hermes.AppImage
+          echo "$TAG" > version.txt
+          sha256sum Hermes.AppImage > Hermes.AppImage.sha256
+          gh release create "hermes-$TAG" Hermes.AppImage Hermes.AppImage.sha256 version.txt \
+            --repo "$GITHUB_REPOSITORY" --title "Hermes Desktop $TAG" \
+            --notes "Linux x64 AppImage built from NousResearch/hermes-agent $TAG. Version shown in app: $TAG."
