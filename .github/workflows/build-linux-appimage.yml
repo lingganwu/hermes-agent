@@ -52,10 +52,13 @@ jobs:
         if: steps.tag.outputs.exists != 'true'
         run: |
           sudo apt-get update -qq -o Acquire::Retries=5
-          sudo apt-get install -y -qq --no-install-recommends ca-certificates git build-essential rustc cmake file xz-utils zstd libatomic1 libx11-dev libxi-dev libxkbcommon0 libgtk-3-0 libnss3 libgbm1 libasound2 python3.11
-          sudo ln -sf /usr/bin/python3.11 /usr/local/bin/python3
-          sudo ln -sf /usr/bin/python3.11 /usr/local/bin/python
+          sudo apt-get install -y -qq --no-install-recommends ca-certificates git build-essential rustc cmake file xz-utils zstd libatomic1 libx11-dev libxi-dev libxkbcommon0 libgtk-3-0 libnss3 libgbm1 libasound2 clang
           git config --global --add safe.directory '*'
+      - name: Set up Python 3.12 bootstrap
+        if: steps.tag.outputs.exists != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Build AppImage with version from tag
         if: steps.tag.outputs.exists != 'true'
         env:
